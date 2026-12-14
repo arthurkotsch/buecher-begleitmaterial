@@ -1,4 +1,4 @@
-// Prüfprogramm zu Anlage VII "Zwei Aufgaben außerhalb der Bücherei" (Prüfungen U1 bis U8).
+// Prüfprogramm zu Anlage VII "Zwei Aufgaben außerhalb der Bücherei" (Prüfungen U1 bis U12).
 // Aufruf im Ordner über pruefprogramme/:
 //   node pruefprogramme/uebertragen.mjs
 // Läuft mit PostgreSQL 19 im Programm (PGlite), ohne Server. Die Listings liest es aus
@@ -149,6 +149,106 @@ console.log((await (await PGlite.create()).query('SELECT version() v')).rows[0].
   await scheitert('INSERT INTO auftrag VALUES (1, 99)');
   ok('U11', 'ohne Fremdschlüssel entsteht ein verwaister Auftrag, mit ihm nicht');
   await pg.close();
+}
+
+// U12: der Platz-Trigger aus Listing lst:anl-kurs unter zwei Sitzungen.
+// Dieselbe Serverart wie Teil 2 von kapitel-07.mjs. Ohne Server-Programme übersprungen.
+{
+  const { spawn, spawnSync } = await import('node:child_process');
+  const { randomBytes } = await import('node:crypto');
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const bin = process.env.PGBIN || 'C:\\Program Files\\PostgreSQL\\19\\bin';
+  const exe = (n) => path.join(bin, process.platform === 'win32' ? `${n}.exe` : n);
+  if (!fs.existsSync(exe('initdb'))) {
+    umgebung.ueberspringe(['U12'], 'zwei Sitzungen brauchen einen Server; keine Server-Programme gefunden (PGBIN)');
+  } else {
+    const dir = process.env.PGU_DIR || path.join(os.tmpdir(), 'buch-pgu');
+    const daten = path.join(dir, 'daten');
+    const port = process.env.PGU_PORT || '54317';
+    const kennwort = randomBytes(18).toString('hex');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.rmSync(daten, { recursive: true, force: true });
+    const kw = path.join(dir, 'kennwort');
+    fs.writeFileSync(kw, kennwort);
+    const env = { ...process.env, PGPASSWORD: kennwort, PGCLIENTENCODING: 'UTF8' };
+    const lauf = (programm, args, still = false) => {
+      const r = spawnSync(exe(programm), args,
+        { env, stdio: still ? 'ignore' : 'pipe', encoding: 'utf8' });
+      assert.equal(r.status, 0, `${programm}: ${r.stderr}`);
+    };
+    lauf('initdb', ['-D', daten, '-U', 'pruef', '-E', 'UTF8', '--locale=C',
+      '--auth=scram-sha-256', `--pwfile=${kw}`]);
+    fs.rmSync(kw);
+    const verbindung = ['-h', '127.0.0.1', '-p', port, '-U', 'pruef', '-d', 'postgres', '-X', '-q', '-A', '-t'];
+    const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+    class Sitzung {
+      constructor() {
+        this.p = spawn(exe('psql'), [...verbindung, '-v', 'VERBOSITY=verbose'], { env });
+        this.puffer = ''; this.nr = 0;
+        for (const strom of [this.p.stdout, this.p.stderr]) {
+          strom.setEncoding('utf8');
+          strom.on('data', (d) => { this.puffer += d; });
+        }
+      }
+      sende(sql) {
+        const marke = `--ende${++this.nr}--`;
+        this.puffer = '';
+        this.p.stdin.write(`${sql};\n\\echo ${marke}\n`);
+        return async (frist = 10000) => {
+          const start = Date.now();
+          while (!this.puffer.includes(marke)) {
+            if (Date.now() - start > frist) throw new Error(`keine Antwort: ${sql}`);
+            await pause(20);
+          }
+          await pause(60);
+          const text = this.puffer.replace(marke, '').trim();
+          const f = text.match(/ERROR:\s+([0-9A-Z]{5}):/);
+          return { code: f ? f[1] : null, text };
+        };
+      }
+      async tu(sql) {
+        const r = await this.sende(sql)();
+        assert.equal(r.code, null, `${sql}\n${r.text}`);
+        return r.text;
+      }
+      ende() { this.p.stdin.end(); }
+    }
+    try {
+      lauf('pg_ctl', ['-D', daten, '-l', path.join(dir, 'server.log'), '-w',
+        '-o', `-p ${port} -c listen_addresses=127.0.0.1 -c lc_messages=C`, 'start'], true);
+      const a = new Sitzung(); const b = new Sitzung(); const w = new Sitzung();
+      const version = (await w.tu('SHOW server_version')).trim();
+      console.log(`U12: Server ${version}`);
+      await w.tu(listing('kurs'));
+      await w.tu(`INSERT INTO kurs (titel, plaetze) VALUES ('Toepfern', 2);
+        INSERT INTO teilnehmer (name, email) VALUES
+          ('Lea Hahn', 'lea.hahn@example.org'),
+          ('Max Ott', 'max.ott@example.org'),
+          ('Nora Pohl', 'nora.pohl@example.org');
+        INSERT INTO anmeldung (kurs_id, teilnehmer_id) VALUES (1, 1)`);
+      await a.tu('BEGIN');
+      await a.tu('INSERT INTO anmeldung (kurs_id, teilnehmer_id) VALUES (1, 2)');
+      const zweite = b.sende('INSERT INTO anmeldung (kurs_id, teilnehmer_id) VALUES (1, 3)');
+      let gewartet = false;
+      for (let i = 0; i < 100; i++) {
+        const n = await w.tu(`SELECT count(*) FROM pg_stat_activity
+          WHERE wait_event_type = 'Lock' AND datname = current_database()`);
+        if (Number(n) > 0) { gewartet = true; break; }
+        await pause(50);
+      }
+      assert.ok(gewartet, 'die zweite Anmeldung hat nicht auf die Kurszeile gewartet');
+      await a.tu('COMMIT');
+      assert.equal((await zweite()).code, '23514');
+      assert.equal(await w.tu(`SELECT count(*) FROM anmeldung
+        WHERE kurs_id = 1 AND abgemeldet IS NULL`), '2');
+      ok('U12', 'zwei gleichzeitige Anmeldungen auf den letzten Platz: die zweite wartet und scheitert mit 23514; zwei Plätze bleiben belegt');
+      a.ende(); b.ende(); w.ende();
+    } finally {
+      spawnSync(exe('pg_ctl'), ['-D', daten, '-m', 'fast', '-w', 'stop'], { env, stdio: 'ignore' });
+    }
+  }
 }
 
 await new Promise((r) => setTimeout(r, 200));

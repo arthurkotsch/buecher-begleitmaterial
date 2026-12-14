@@ -1,5 +1,12 @@
 # Änderungen am Begleitpaket
 
+## Nach 1.2.0 (14.12.2026), Paket noch nicht neu gestempelt
+
+### Prüfungen: 465 auf 466
+
+U12: der Platz-Trigger der Kursanmeldung unter zwei Sitzungen. Bestand mit PostgreSQL 16.14.
+PostgreSQL 19 war auf diesem Rechner nicht installiert. Die gestempelten Dateien nennen weiter 1.2.0.
+
 ## 1.2.0 (7.12.2026)
 
 Erste öffentliche Fassung. Überarbeitung nach einem Gutachten mit 32 Punkten.
