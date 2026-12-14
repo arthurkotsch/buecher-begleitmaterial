@@ -19,6 +19,13 @@ nennen weiter 1.2.0.
 K55: `pg_receivewal` schreibt das noch offene WAL-Segment, `archive_command` hat dieselbe Datei nicht.
 Bestanden am 14.12.2026 mit PostgreSQL 19.0. Die gestempelten Dateien nennen weiter 1.2.0.
 
+### Prüfungen: 470 auf 471
+
+K56: mit `synchronous_standby_names` wartet die Bestätigung, bis der Standby wieder antwortet.
+Nach dem Stopp des Standby bleibt die Einfügung in `SyncRep` und wird danach bestätigt.
+Bestanden am 14.12.2026 mit PostgreSQL 19.0. Die längere Antwortzeit ist nicht gemessen.
+Die gestempelten Dateien nennen weiter 1.2.0.
+
 ## 1.2.0 (7.12.2026)
 
 Erste öffentliche Fassung. Überarbeitung nach einem Gutachten mit 32 Punkten.

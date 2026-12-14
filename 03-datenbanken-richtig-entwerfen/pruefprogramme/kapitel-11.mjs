@@ -628,7 +628,7 @@ ok('K15', 'SQLite: gelöschter Text bleibt in der Datei bis VACUUM; mit secure_d
 const BIN = process.env.PG_BIN || process.env.PG16_BIN || 'C:/Program Files/PostgreSQL/19/bin';
 const exe = (n) => path.join(BIN, process.platform === 'win32' ? `${n}.exe` : n);
 if (!fs.existsSync(exe('initdb'))) {
-  (await import('./umgebung.mjs')).ueberspringe(['K16', 'K17', 'K18', 'K19', 'K20', 'K21', 'K22', 'K23', 'K24', 'K25', 'K26', 'K29', 'K32', 'K33', 'K41', 'K42', 'K43', 'K44', 'K47', 'K48', 'K49', 'K55'], 'Server-Programme nicht gefunden (PG_BIN); K45 nur ohne Server geprüft');
+  (await import('./umgebung.mjs')).ueberspringe(['K16', 'K17', 'K18', 'K19', 'K20', 'K21', 'K22', 'K23', 'K24', 'K25', 'K26', 'K29', 'K32', 'K33', 'K41', 'K42', 'K43', 'K44', 'K47', 'K48', 'K49', 'K55', 'K56'], 'Server-Programme nicht gefunden (PG_BIN); K45 nur ohne Server geprüft');
   await new Promise((r) => setTimeout(r, 200));
   process.exit();
 }
@@ -1030,6 +1030,61 @@ try {
     lauf('pg_ctl', ['-D', sby, '-m', 'fast', '-w', 'stop']);
   }
   ok('K49', 'Standby (asynchron) erhält die Zeilen und danach ihr Löschen; Schreiben wird dort abgewiesen');
+
+  // K56: Mit synchronous_standby_names wartet die Bestätigung, bis der Standby wieder antwortet.
+  stopp();
+  const syncPrim = neu('sync-primaer');
+  start(syncPrim);
+  muss('createdb', ['bib']);
+  sql('bib', 'CREATE TABLE ausleihe (nr int PRIMARY KEY)');
+  const syncSby = path.join(arbeit, 'sync-standby');
+  muss('pg_basebackup', ['-D', syncSby, '-R', '--checkpoint=fast']);
+  const portSync = PORT + 1;
+  const standbyAn = () => lauf('pg_ctl', ['-D', syncSby, '-l', `${syncSby}.log`, '-w', '-o',
+    `-p ${portSync} -c listen_addresses=127.0.0.1`, 'start']);
+  const standbyAus = () => lauf('pg_ctl', ['-D', syncSby, '-m', 'immediate', '-w', 'stop']);
+  assert.equal(standbyAn().code, 0, 'Start des synchronen Standby');
+  let haenger = null;
+  try {
+    let verbunden = '';
+    for (let i = 0; i < 50 && verbunden !== 'streaming'; i += 1) {
+      verbunden = sql('postgres', "SELECT coalesce(state, '') FROM pg_stat_replication");
+      if (verbunden !== 'streaming') sql('postgres', 'SELECT pg_sleep(0.2)');
+    }
+    assert.equal(verbunden, 'streaming', 'Standby streamt nicht');
+    sql('postgres', "ALTER SYSTEM SET synchronous_standby_names = '*'");
+    sql('postgres', 'SELECT pg_reload_conf()');
+    let zustand = '';
+    for (let i = 0; i < 50 && zustand !== 'sync'; i += 1) {
+      zustand = sql('postgres', "SELECT coalesce(sync_state, '') FROM pg_stat_replication");
+      if (zustand !== 'sync') sql('postgres', 'SELECT pg_sleep(0.2)');
+    }
+    assert.equal(zustand, 'sync', 'Standby nicht synchron');
+    sql('bib', 'INSERT INTO ausleihe VALUES (1)');
+    assert.equal(sql('bib', 'SELECT count(*) FROM ausleihe'), '1');
+    assert.equal(standbyAus().code, 0, 'Stopp des Standby');
+    haenger = spawn(exe('psql'), ['-X', '-q', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-d', 'bib',
+      '-c', 'INSERT INTO ausleihe VALUES (9)'], { env: umg, stdio: 'ignore' });
+    let ereignis = '';
+    for (let i = 0; i < 40 && ereignis !== 'SyncRep'; i += 1) {
+      ereignis = sql('postgres', `SELECT coalesce((SELECT wait_event FROM pg_stat_activity
+        WHERE query LIKE '%VALUES (9)%' AND pid <> pg_backend_pid() LIMIT 1), '')`);
+      if (ereignis !== 'SyncRep') sql('postgres', 'SELECT pg_sleep(0.2)');
+    }
+    assert.equal(ereignis, 'SyncRep', 'Einfügung wartet nicht auf den Standby');
+    assert.equal(standbyAn().code, 0, 'zweiter Start des Standby');
+    const syncCode = await new Promise((resolve) => {
+      if (haenger.exitCode !== null) resolve(haenger.exitCode);
+      else haenger.once('exit', resolve);
+      setTimeout(() => resolve(haenger.exitCode), 15000);
+    });
+    assert.equal(syncCode, 0, 'Einfügung nach der Rückkehr des Standby nicht bestätigt');
+    assert.equal(sql('bib', 'SELECT count(*) FROM ausleihe'), '2');
+  } finally {
+    if (haenger && haenger.exitCode === null) haenger.kill();
+    standbyAus();
+  }
+  ok('K56', 'synchrone Replikation wartet mit der Bestätigung (SyncRep), bis der Standby wieder antwortet');
 
   // ---------------------------------------------- K41 bis K45: verschlüsselte Verbindungen, Protokoll
   // Eigener Cluster mit Kennwortanmeldung, TLS (selbst ausgestelltes Zertifikat, nur für diesen Lauf)
