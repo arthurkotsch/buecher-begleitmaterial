@@ -2,7 +2,7 @@
 //   node pruefprogramme/kapitel-12.mjs
 // PostgreSQL 19 (PGlite), SQLite (node:sqlite). Prüfung M3 braucht zwei Sitzungen und läuft
 // mit einem eigenen Wegwerf-Cluster eines lokal installierten PostgreSQL (geprüft mit 19.0 nativ),
-// nur 127.0.0.1. Dort läuft auch M16 (UNLOGGED-Tabelle nach hartem Abbruch).
+// nur 127.0.0.1. Dort laufen auch M16 (UNLOGGED-Tabelle nach hartem Abbruch) und M24 (dieselbe Tabelle auf einem Standby).
 //   PGBIN   Ordner mit initdb, pg_ctl, psql     PGDATEN   neuer Ordner für den Cluster
 //   PG_PORT Port des Wegwerf-Clusters (Vorgabe 54312)
 import assert from 'node:assert/strict';
@@ -90,7 +90,7 @@ ok('M2', 'SQLite (WAL): lesen neben dem Schreiber; zweiter Schreiber erhält "da
 
 const bin = process.env.PGBIN ?? 'C:/Program Files/PostgreSQL/19/bin';
 if (!existsSync(bin)) {
-  (await import('./umgebung.mjs')).ueberspringe(['M3', 'M16'], 'kein lokales PostgreSQL (PGBIN)');
+  (await import('./umgebung.mjs')).ueberspringe(['M3', 'M16', 'M24'], 'kein lokales PostgreSQL (PGBIN)');
 } else {
   const daten = process.env.PGDATEN ?? join(ordner, 'cluster');
   const port = process.env.PG_PORT ?? '54312';
@@ -126,6 +126,36 @@ if (!existsSync(bin)) {
     neustart('immediate');
     assert.equal(psql('SELECT count(*) FROM sitzung'), '0');          // harter Abbruch: geleert
     ok('M16', 'UNLOGGED: nach geordnetem Neustart noch da, nach hartem Abbruch (immediate) leer');
+
+    const sby = join(ordner, 'standby');
+    rmSync(sby, { recursive: true, force: true });
+    lauf('pg_basebackup', ['-D', sby, '-R', '--checkpoint=fast', '-h', '127.0.0.1', '-p', String(port), '-U', 'postgres']);
+    const port2 = String(Number(port) + 1);
+    execFileSync(join(bin, 'pg_ctl'), ['-D', sby, '-l', join(ordner, 'standby.log'), '-w', '-o',
+      `-p ${port2} -h 127.0.0.1`, 'start'], { stdio: 'ignore' });
+    const dort = (sql) => lauf('psql', ['-X', '-q', '-t', '-A', '-h', '127.0.0.1', '-p', port2,
+      '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-c', sql]).trim();
+    try {
+      psql('CREATE TABLE gewoehnlich (id int); INSERT INTO gewoehnlich VALUES (1)');
+      psql('CREATE UNLOGGED TABLE sitzung_neu (id int); INSERT INTO sitzung_neu VALUES (7)');
+      let n = '';
+      for (let i = 0; i < 50 && n !== '1'; i += 1) {
+        try { n = dort('SELECT count(*) FROM gewoehnlich'); } catch { n = ''; }
+        if (n !== '1') psql('SELECT pg_sleep(0.2)');
+      }
+      assert.equal(n, '1', 'gewöhnliche Zeile nicht auf dem Standby');
+      let art = '';
+      for (let i = 0; i < 50 && art !== 'u'; i += 1) {
+        try { art = dort("SELECT relpersistence FROM pg_class WHERE relname = 'sitzung_neu'"); } catch { art = ''; }
+        if (art !== 'u') psql('SELECT pg_sleep(0.2)');
+      }
+      assert.equal(art, 'u', 'UNLOGGED-Definition nicht auf dem Standby');
+      assert.throws(() => dort('SELECT count(*) FROM sitzung_neu'),
+        /cannot access temporary or unlogged relations during recovery/);
+    } finally {
+      execFileSync(join(bin, 'pg_ctl'), ['-D', sby, '-m', 'immediate', '-w', 'stop'], { stdio: 'ignore' });
+    }
+    ok('M24', 'UNLOGGED: Definition ist auf dem Standby, der Inhalt ist während der Wiederherstellung nicht lesbar');
   } finally {
     execFileSync(join(bin, 'pg_ctl'), ['-D', daten, '-m', 'fast', '-w', 'stop'], { stdio: 'ignore' });
   }

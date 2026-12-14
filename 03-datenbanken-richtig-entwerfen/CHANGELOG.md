@@ -26,6 +26,12 @@ Nach dem Stopp des Standby bleibt die Einfügung in `SyncRep` und wird danach be
 Bestanden am 14.12.2026 mit PostgreSQL 19.0. Die längere Antwortzeit ist nicht gemessen.
 Die gestempelten Dateien nennen weiter 1.2.0.
 
+### Prüfungen: 471 auf 472
+
+M24: die Definition einer `UNLOGGED`-Tabelle kommt auf dem Standby an, der Inhalt ist während der
+Wiederherstellung nicht lesbar. Bestanden am 14.12.2026 mit PostgreSQL 19.0. Die gestempelten
+Dateien nennen weiter 1.2.0.
+
 ## 1.2.0 (7.12.2026)
 
 Erste öffentliche Fassung. Überarbeitung nach einem Gutachten mit 32 Punkten.

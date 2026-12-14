@@ -8,7 +8,7 @@ Jede Entscheidung gilt für das Beispiel der Bücherei und ist im Buch begründe
 - **Entscheidung:** PostgreSQL 19; SQLite, wo der Unterschied lehrreich ist.
 - **Alternativen:** MariaDB/MySQL als erstes System; nur Standard-SQL.
 - **Folgen:** Mehrere Beispiele laufen unverändert erst ab PostgreSQL 19; die Abweichungen stehen in `kompatibilitaet/MATRIX.md`.
-- **Buch:** Kapitel 1 und 12. **Prüfungen:** M1 bis M23.
+- **Buch:** Kapitel 1 und 12. **Prüfungen:** M1 bis M24.
 
 ## 002 Werk und Exemplar getrennt
 - **Kontext:** Von einem Titel gibt es mehrere Bücher im Regal.
