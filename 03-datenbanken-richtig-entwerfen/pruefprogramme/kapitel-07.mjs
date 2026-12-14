@@ -779,7 +779,7 @@ await db.close();
 const bin = process.env.PGBIN || 'C:\\Program Files\\PostgreSQL\\19\\bin';
 const exe = (n) => path.join(bin, process.platform === 'win32' ? `${n}.exe` : n);
 if (!fs.existsSync(exe('initdb'))) {
-  (await import('./umgebung.mjs')).ueberspringe(['E23', 'E24', 'E25', 'E26', 'E27', 'E28', 'E29', 'E30', 'E31', 'E32', 'E33', 'E34', 'E35', 'E36', 'E37', 'E38', 'E43', 'E44', 'E49', 'E50', 'E55', 'E58', 'E59', 'E62', 'E66', 'E67'], 'Teil 2 braucht einen Server; keine Server-Programme gefunden (PGBIN)');
+  (await import('./umgebung.mjs')).ueberspringe(['E23', 'E24', 'E25', 'E26', 'E27', 'E28', 'E29', 'E30', 'E31', 'E32', 'E33', 'E34', 'E35', 'E36', 'E37', 'E38', 'E43', 'E44', 'E49', 'E50', 'E55', 'E58', 'E59', 'E62', 'E66', 'E67', 'E68', 'E69', 'E70'], 'Teil 2 braucht einen Server; keine Server-Programme gefunden (PGBIN)');
   await new Promise((r) => setTimeout(r, 200));
   process.exit();
 }
@@ -840,7 +840,9 @@ try {
   lauf('pg_ctl', ['-D', daten, '-l', path.join(dir, 'server.log'), '-w',
     '-o', `-p ${port} -c listen_addresses=127.0.0.1 -c lc_messages=C`, 'start'], true);
   const a = new Sitzung(); const b = new Sitzung(); const w = new Sitzung();
-  console.log(`Teil 2: Server ${await w.tu('SHOW server_version')}, zwei Sitzungen`);
+  const serverVersion = (await w.tu('SHOW server_version')).trim();
+  const hauptversion = Number(serverVersion.split('.')[0]);
+  console.log(`Teil 2: Server ${serverVersion}, zwei Sitzungen`);
   const wartetAufSperre = async () => {
     for (let i = 0; i < 100; i++) {
       const n = await w.tu(`SELECT count(*) FROM pg_stat_activity
@@ -1219,6 +1221,104 @@ try {
   assert.equal((await wartend()).code, '23514');
   assert.equal(await w.tu('SELECT status FROM stueck_status'), 'ausleihbar');
   ok('E67', 'der gleichzeitige Statuswechsel wartet auf die Ausleihe und wird dann abgewiesen');
+
+  // E68 bis E70 brauchen PostgreSQL 18 bzw. 19. Auf älteren Servern bleiben die übrigen
+  // Prüfungen dieses Teils gültig; die drei werden dann nur gemeldet, nicht ausgeführt.
+  const { ueberspringe } = await import('./umgebung.mjs');
+  if (hauptversion < 18) {
+    ueberspringe(['E68', 'E69'], `WITHOUT OVERLAPS und PERIOD gibt es ab PostgreSQL 18 (dieser Server: ${serverVersion})`);
+    ueberspringe(['E70'], `ON CONFLICT DO SELECT gibt es ab PostgreSQL 19 (dieser Server: ${serverVersion})`);
+  } else {
+  await a.tu('ROLLBACK');
+  await b.tu('ROLLBACK');
+  const sauber = async () => {
+    await w.tu('DROP SCHEMA public CASCADE; CREATE SCHEMA public; CREATE EXTENSION btree_gist');
+  };
+  const verleih = (von, rueck) => `INSERT INTO verleih (exemplar_id, von, rueckgabe)
+    VALUES (1, '${von}', ${rueck ? `'${rueck}'` : 'NULL'})`;
+  await sauber();
+  await w.tu(listing('overlaps'));
+  await beide('BEGIN');
+  await a.tu(verleih('2026-11-01', '2026-11-10'));
+  wartend = b.sende(verleih('2026-11-05', '2026-11-15'));
+  assert.ok(await wartetAufSperre());
+  await a.tu('COMMIT');
+  assert.equal((await wartend()).code, '23P01');
+  await b.tu('ROLLBACK');
+  assert.equal(await w.tu('SELECT count(*) FROM verleih'), '1');
+  await sauber();
+  await w.tu(listing('overlaps'));
+  await beide('BEGIN');
+  await a.tu(verleih('2026-11-01', '2026-11-10'));
+  wartend = b.sende(verleih('2026-11-10', '2026-11-20'));
+  await a.tu('COMMIT');
+  assert.equal((await wartend()).code, null);
+  await b.tu('COMMIT');
+  assert.equal(await w.tu('SELECT count(*) FROM verleih'), '2');
+  ok('E68', 'WITHOUT OVERLAPS: überlappende zweite Ausleihe wartet und scheitert mit 23P01; '
+    + 'Anschluss am Rückgabetag wird angenommen');
+
+  // E69: PERIOD-Fremdschlüssel unter Gleichzeitigkeit
+  const periode = `CREATE TABLE mitgliedschaft (mitglied_id int, gueltig daterange,
+      PRIMARY KEY (mitglied_id, gueltig WITHOUT OVERLAPS));
+    CREATE TABLE nutzung (mitglied_id int, zeitraum daterange,
+      FOREIGN KEY (mitglied_id, PERIOD zeitraum)
+        REFERENCES mitgliedschaft (mitglied_id, PERIOD gueltig))`;
+  const nutze = `INSERT INTO nutzung VALUES (1, '[2026-06-01,2026-07-01)')`;
+  await sauber();
+  await w.tu(periode);
+  await w.tu(`CREATE TABLE eltern (id int PRIMARY KEY);
+    CREATE TABLE kind (id int REFERENCES eltern(id))`);
+  await beide('BEGIN');
+  await a.tu(`INSERT INTO mitgliedschaft VALUES (1, '[2026-01-01,2027-01-01)')`);
+  // Die unbestätigte Zeile ist unsichtbar. Die Nutzung wartet nicht, sie scheitert sofort.
+  assert.equal(await b.fehler(nutze), '23503');
+  await b.tu('ROLLBACK');
+  await a.tu('COMMIT');
+  await b.tu('BEGIN');
+  await b.tu(nutze);
+  await b.tu('COMMIT');
+  assert.equal(await w.tu('SELECT count(*) FROM nutzung'), '1');
+  await beide('BEGIN');
+  await a.tu('INSERT INTO eltern VALUES (1)');
+  assert.equal(await b.fehler('INSERT INTO kind VALUES (1)'), '23503');
+  await b.tu('ROLLBACK');
+  await a.tu('ROLLBACK');
+  await w.tu('DELETE FROM nutzung');
+  await beide('BEGIN');
+  await a.tu(`UPDATE mitgliedschaft SET gueltig = '[2026-01-01,2026-06-01)' WHERE mitglied_id = 1`);
+  wartend = b.sende(nutze);
+  assert.ok(await wartetAufSperre());
+  await a.tu('COMMIT');
+  assert.equal((await wartend()).code, '23503');
+  await b.tu('ROLLBACK');
+  assert.equal(await w.tu('SELECT count(*) FROM nutzung'), '0');
+  ok('E69', 'PERIOD: Nutzung gegen eine unbestätigte Mitgliedschaft scheitert sofort mit 23503 '
+    + 'und gilt erst nach dem COMMIT; ein gewöhnlicher Fremdschlüssel tut dasselbe; '
+    + 'verkürzt die erste Sitzung den bestätigten Zeitraum, wartet die zweite und scheitert mit 23503');
+
+  // E70: ON CONFLICT DO SELECT unter Gleichzeitigkeit (PostgreSQL 19)
+  if (hauptversion < 19) {
+    ueberspringe(['E70'], `ON CONFLICT DO SELECT gibt es ab PostgreSQL 19 (dieser Server: ${serverVersion})`);
+  } else {
+  await frisch();
+  await w.tu(listing('anfrage').split(';')[0]);
+  const sel = `INSERT INTO anfrage (anfrage_id, inhalt)
+    VALUES ('00000000-0000-4000-8000-000000000070', 'exemplar=1')
+    ON CONFLICT (anfrage_id) DO SELECT RETURNING coalesce(ausleihe_id::text, 'keine')`;
+  await beide('BEGIN');
+  const ersteZeile = (await a.tu(sel)).trim();
+  wartend = b.sende(sel);
+  assert.ok(await wartetAufSperre());
+  await a.tu('COMMIT');
+  const zweiteZeile = await wartend();
+  assert.equal(zweiteZeile.code, null, zweiteZeile.text);
+  assert.equal(zweiteZeile.text.trim(), ersteZeile);
+  await b.tu('COMMIT');
+  assert.equal(await w.tu('SELECT count(*) FROM anfrage'), '1');
+  ok('E70', 'ON CONFLICT DO SELECT: die zweite Sitzung wartet und liefert dieselbe Zeile; es bleibt eine Anfrage');
+  }
+  }
 
   a.ende(); b.ende(); w.ende();
 } finally {

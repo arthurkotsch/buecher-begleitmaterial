@@ -7,6 +7,13 @@
 U12: der Platz-Trigger der Kursanmeldung unter zwei Sitzungen. Bestand mit PostgreSQL 16.14.
 PostgreSQL 19 war auf diesem Rechner nicht installiert. Die gestempelten Dateien nennen weiter 1.2.0.
 
+### Prüfungen: 466 auf 469
+
+E68 bis E70: `WITHOUT OVERLAPS`, `PERIOD` und `ON CONFLICT DO SELECT` unter zwei Sitzungen.
+Bestanden am 14.12.2026 mit PostgreSQL 19.0. Eine noch nicht bestätigte Zielzeile lässt die
+verweisende Einfügung nicht warten; sie scheitert sofort mit 23503. Die gestempelten Dateien
+nennen weiter 1.2.0.
+
 ## 1.2.0 (7.12.2026)
 
 Erste öffentliche Fassung. Überarbeitung nach einem Gutachten mit 32 Punkten.
