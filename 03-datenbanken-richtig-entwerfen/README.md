@@ -61,9 +61,9 @@ vorher `PGBIN` setzen.
 
 ## Umfang der Prüfungen
 
-472 Prüfungen: T1–T35, P1–P27, A1–A14, B1–B24, C1–C41, D1–D27, E1–E70, F1–F44, G1–G41, H1–H48,
-K1–K56, M1–M24, Z1–Z9, U1–U12. Der Schlusslauf vom 7.12.2026 umfasste 465 Prüfungen (bis U11).
-U12 bestand am 14.12.2026 an einem Wegwerf-Server mit PostgreSQL 16.14. E68 bis E70, K55, K56 und M24
+473 Prüfungen: T1–T35, P1–P27, A1–A14, B1–B24, C1–C41, D1–D27, E1–E70, F1–F44, G1–G41, H1–H48,
+K1–K57, M1–M24, Z1–Z9, U1–U12. Der Schlusslauf vom 7.12.2026 umfasste 465 Prüfungen (bis U11).
+U12 bestand am 14.12.2026 an einem Wegwerf-Server mit PostgreSQL 16.14. E68 bis E70, K55, K56, K57 und M24
 bestanden am selben Tag mit PostgreSQL 19.0. Ergebnis des Schlusslaufs:
 `protokolle/zusammenfassung.txt`.
 

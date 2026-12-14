@@ -628,7 +628,7 @@ ok('K15', 'SQLite: gelöschter Text bleibt in der Datei bis VACUUM; mit secure_d
 const BIN = process.env.PG_BIN || process.env.PG16_BIN || 'C:/Program Files/PostgreSQL/19/bin';
 const exe = (n) => path.join(BIN, process.platform === 'win32' ? `${n}.exe` : n);
 if (!fs.existsSync(exe('initdb'))) {
-  (await import('./umgebung.mjs')).ueberspringe(['K16', 'K17', 'K18', 'K19', 'K20', 'K21', 'K22', 'K23', 'K24', 'K25', 'K26', 'K29', 'K32', 'K33', 'K41', 'K42', 'K43', 'K44', 'K47', 'K48', 'K49', 'K55', 'K56'], 'Server-Programme nicht gefunden (PG_BIN); K45 nur ohne Server geprüft');
+  (await import('./umgebung.mjs')).ueberspringe(['K16', 'K17', 'K18', 'K19', 'K20', 'K21', 'K22', 'K23', 'K24', 'K25', 'K26', 'K29', 'K32', 'K33', 'K41', 'K42', 'K43', 'K44', 'K47', 'K48', 'K49', 'K55', 'K56', 'K57'], 'Server-Programme nicht gefunden (PG_BIN); K45 nur ohne Server geprüft');
   await new Promise((r) => setTimeout(r, 200));
   process.exit();
 }
@@ -741,6 +741,43 @@ try {
   assert.match(sql('bib', listing('summe')), /^4\|[0-9a-f]{32}$/);
   assert.equal(sql('probe', ABGLEICH), soll);
   ok('K16', `Listing dump (pg_dump -Fc, createdb, pg_restore): ${TABELLEN.length} Tabellen mit gleicher Zeilenzahl und Prüfsumme`);
+
+  // K57: Eine Funktion aus dem Abzug läuft beim Laden; Einstellungen der Datenbank nur mit --create.
+  muss('createdb', ['-T', 'template0', 'einstellung']);
+  sql('postgres', "ALTER DATABASE einstellung SET timezone = 'UTC'");
+  sql('postgres', 'REVOKE CONNECT ON DATABASE einstellung FROM PUBLIC');
+  sql('einstellung', `CREATE TABLE ziel (n int);
+    CREATE FUNCTION merk() RETURNS boolean LANGUAGE plpgsql AS $$
+    BEGIN
+      CREATE TABLE IF NOT EXISTS public.spur_lauf (n int);
+      INSERT INTO public.spur_lauf VALUES (1);
+      RETURN true;
+    END $$;
+    ALTER TABLE ziel ADD CONSTRAINT ziel_merk CHECK (merk())`);
+  sql('einstellung', 'INSERT INTO ziel VALUES (3)');
+  sql('einstellung', 'DROP TABLE spur_lauf');
+  const einstellungsDump = path.join(arbeit, 'einstellung.dump');
+  muss('pg_dump', ['-Fc', '-f', einstellungsDump, 'einstellung']);
+  muss('createdb', ['-T', 'template0', 'ohne']);
+  muss('pg_restore', ['--exit-on-error', '-d', 'ohne', einstellungsDump]);
+  const connectSql = (name) => `SELECT COALESCE((SELECT bool_or(privilege_type = 'CONNECT' AND grantee = 0)
+    FROM pg_database d, aclexplode(COALESCE(d.datacl, acldefault('d', d.datdba))) x
+    WHERE d.datname = '${name}'), false)`;
+  const zoneSql = (name) => `SELECT coalesce(string_agg(u, ','), '') FROM (
+    SELECT unnest(setconfig) AS u FROM pg_db_role_setting s
+    JOIN pg_database d ON d.oid = s.setdatabase
+    WHERE d.datname = '${name}' AND s.setrole = 0) q`;
+  assert.equal(sql('ohne', 'SELECT count(*) FROM ziel'), '1');
+  assert.equal(sql('ohne', 'SELECT count(*) FROM spur_lauf'), '1');
+  assert.equal(sql('postgres', connectSql('ohne')), 't');
+  assert.equal(sql('postgres', zoneSql('ohne')), '');
+  muss('dropdb', ['einstellung']);
+  muss('pg_restore', ['--create', '--exit-on-error', '-d', 'postgres', einstellungsDump]);
+  assert.equal(sql('postgres', connectSql('einstellung')), 'f');
+  assert.equal(sql('postgres', zoneSql('einstellung')), 'TimeZone=UTC');
+  muss('dropdb', ['einstellung']);
+  muss('dropdb', ['ohne']);
+  ok('K57', 'Funktion aus einer Prüfregel des Abzugs läuft beim Laden; Zeitzone und entzogenes CONNECT nur mit --create');
 
   // K48: Zeilenzahl und Prüfsumme sehen weder Regeln noch Sequenzstände.
   const STRUKTUR = "SELECT 'regeln' AS art, count(*)::text FROM pg_constraint WHERE connamespace = 'public'::regnamespace "

@@ -32,6 +32,12 @@ M24: die Definition einer `UNLOGGED`-Tabelle kommt auf dem Standby an, der Inhal
 Wiederherstellung nicht lesbar. Bestanden am 14.12.2026 mit PostgreSQL 19.0. Die gestempelten
 Dateien nennen weiter 1.2.0.
 
+### Prüfungen: 472 auf 473
+
+K57: eine Funktion aus einer Prüfregel des Abzugs läuft beim Laden der Zeilen und legt eine Tabelle an,
+die der Abzug nicht enthält. Zeitzone und entzogenes `CONNECT` kommen nur mit `--create` zurück.
+Bestanden am 14.12.2026 mit PostgreSQL 19.0. Die gestempelten Dateien nennen weiter 1.2.0.
+
 ## 1.2.0 (7.12.2026)
 
 Erste öffentliche Fassung. Überarbeitung nach einem Gutachten mit 32 Punkten.
