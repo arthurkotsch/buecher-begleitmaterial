@@ -628,7 +628,7 @@ ok('K15', 'SQLite: gelöschter Text bleibt in der Datei bis VACUUM; mit secure_d
 const BIN = process.env.PG_BIN || process.env.PG16_BIN || 'C:/Program Files/PostgreSQL/19/bin';
 const exe = (n) => path.join(BIN, process.platform === 'win32' ? `${n}.exe` : n);
 if (!fs.existsSync(exe('initdb'))) {
-  (await import('./umgebung.mjs')).ueberspringe(['K16', 'K17', 'K18', 'K19', 'K20', 'K21', 'K22', 'K23', 'K24', 'K25', 'K26', 'K29', 'K32', 'K33', 'K41', 'K42', 'K43', 'K44', 'K47', 'K48', 'K49'], 'Server-Programme nicht gefunden (PG_BIN); K45 nur ohne Server geprüft');
+  (await import('./umgebung.mjs')).ueberspringe(['K16', 'K17', 'K18', 'K19', 'K20', 'K21', 'K22', 'K23', 'K24', 'K25', 'K26', 'K29', 'K32', 'K33', 'K41', 'K42', 'K43', 'K44', 'K47', 'K48', 'K49', 'K55'], 'Server-Programme nicht gefunden (PG_BIN); K45 nur ohne Server geprüft');
   await new Promise((r) => setTimeout(r, 200));
   process.exit();
 }
@@ -705,6 +705,31 @@ try {
   assert.ok(fs.existsSync(path.join(archiv, offen)));
   sql('bib', 'DROP TABLE zeitprobe');
   ok('K29', 'bestätigte Änderung erst nach dem Wechsel der WAL-Datei im Archiv (archive_timeout nicht gesetzt)');
+
+  // K55: pg_receivewal schreibt das noch offene Segment, archive_command nicht.
+  const empfang = path.join(arbeit, 'empfang');
+  fs.mkdirSync(empfang);
+  const aktuell = sql('bib', 'SELECT pg_walfile_name(pg_current_wal_lsn())');
+  assert.ok(!fs.existsSync(path.join(archiv, aktuell)));
+  const empfangFehler = fs.openSync(path.join(arbeit, 'receivewal.err'), 'w');
+  const empfaenger = spawn(exe('pg_receivewal'), [
+    '-h', '127.0.0.1', '-p', String(PORT), '-U', 'postgres', '-D', empfang, '-v',
+  ], { env: umg, stdio: ['ignore', 'ignore', empfangFehler] });
+  try {
+    sql('bib', 'CREATE TABLE stromprobe (a int); INSERT INTO stromprobe VALUES (1)');
+    const teil = path.join(empfang, `${aktuell}.partial`);
+    for (let i = 0; i < 50 && !fs.existsSync(teil); i += 1) sql('postgres', 'SELECT pg_sleep(0.2)');
+    const hinweis = fs.readFileSync(path.join(arbeit, 'receivewal.err'), 'utf8').trim();
+    const dateien = fs.readdirSync(empfang).join(', ');
+    assert.ok(fs.existsSync(teil), `offenes Segment fehlt (${dateien}; ${hinweis})`);
+    assert.ok(fs.statSync(teil).size > 0);
+    assert.ok(!fs.existsSync(path.join(archiv, aktuell)));
+  } finally {
+    empfaenger.kill();
+    fs.closeSync(empfangFehler);
+  }
+  sql('bib', 'DROP TABLE stromprobe');
+  ok('K55', 'pg_receivewal schreibt das noch offene WAL-Segment; archive_command hat dieselbe Datei nicht');
 
   // K16: Abzug, Rückspielen in eine neue Datenbank, Vergleich. Ausgeführt werden die Zeilen des
   // Listings; nur der Dateiname zeigt in den Arbeitsordner.

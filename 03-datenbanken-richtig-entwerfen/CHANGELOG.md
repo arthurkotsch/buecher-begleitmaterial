@@ -14,6 +14,11 @@ Bestanden am 14.12.2026 mit PostgreSQL 19.0. Eine noch nicht bestätigte Zielzei
 verweisende Einfügung nicht warten; sie scheitert sofort mit 23503. Die gestempelten Dateien
 nennen weiter 1.2.0.
 
+### Prüfungen: 469 auf 470
+
+K55: `pg_receivewal` schreibt das noch offene WAL-Segment, `archive_command` hat dieselbe Datei nicht.
+Bestanden am 14.12.2026 mit PostgreSQL 19.0. Die gestempelten Dateien nennen weiter 1.2.0.
+
 ## 1.2.0 (7.12.2026)
 
 Erste öffentliche Fassung. Überarbeitung nach einem Gutachten mit 32 Punkten.

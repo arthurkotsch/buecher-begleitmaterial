@@ -61,10 +61,10 @@ vorher `PGBIN` setzen.
 
 ## Umfang der Prüfungen
 
-469 Prüfungen: T1–T35, P1–P27, A1–A14, B1–B24, C1–C41, D1–D27, E1–E70, F1–F44, G1–G41, H1–H48,
-K1–K54, M1–M23, Z1–Z9, U1–U12. Der Schlusslauf vom 7.12.2026 umfasste 465 Prüfungen (bis U11).
-U12 bestand am 14.12.2026 an einem Wegwerf-Server mit PostgreSQL 16.14. E68 bis E70 bestanden
-am selben Tag mit PostgreSQL 19.0. Ergebnis des Schlusslaufs:
+470 Prüfungen: T1–T35, P1–P27, A1–A14, B1–B24, C1–C41, D1–D27, E1–E70, F1–F44, G1–G41, H1–H48,
+K1–K55, M1–M23, Z1–Z9, U1–U12. Der Schlusslauf vom 7.12.2026 umfasste 465 Prüfungen (bis U11).
+U12 bestand am 14.12.2026 an einem Wegwerf-Server mit PostgreSQL 16.14. E68 bis E70 und K55
+bestanden am selben Tag mit PostgreSQL 19.0. Ergebnis des Schlusslaufs:
 `protokolle/zusammenfassung.txt`.
 
 Eine bestandene Prüfung heißt: Die geprüfte Aussage traf mit den genannten Versionen zu. Sie beweist
